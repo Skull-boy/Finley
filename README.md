@@ -92,7 +92,7 @@ Finley/
 │   └── tools.py              # Tools + tiered alert caps (5/50) + LLM payload caps
 │
 ├── bot/
-│   ├── handlers.py           # Handlers: text/voice/docs + /byok /briefing /alerts + GDPR
+│   ├── handlers.py           # Handlers: text/voice/docs + /byok /assetfeed /briefing /alerts + GDPR
 │   └── onboarding.py         # Onboarding + TZ inference + quick-start buttons
 │
 ├── db/
@@ -256,6 +256,16 @@ and `json` (`LOG_FORMAT`) log modes.
 **Google Integrations** (optional)
 - Gmail search for company-related emails
 - Calendar events for meeting prep
+
+---
+
+## 💬 AssetFeed discussion data (optional)
+
+Finley can tell you what people are saying about a stock: daily mention counts and sentiment. The data comes from [AssetFeed](https://assetfeed.com/docs/market-data) and needs **your own AssetFeed API key**; Finley ships without one and behaves exactly as before until you add it.
+
+- `/assetfeed <key>` saves your key (encrypted at rest, the message with the key is deleted), `/assetfeed status` shows whether one is set, `/assetfeed clear` removes it. `/delete_my_data` erases it too.
+- Then ask in plain language: *"What are people saying about NVDA?"* You get recent daily mentions and, where AssetFeed has it, sentiment (positive/negative). If sentiment is unavailable, only mentions are shown.
+- The morning briefing adds one line (with the date) for a watchlist stock whose latest full day had at least twice its earlier average of mentions and at least 20 mentions.
 
 ---
 

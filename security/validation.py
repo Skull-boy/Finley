@@ -50,6 +50,13 @@ def is_valid_direction(direction: str) -> bool:
     return direction in ("above", "below")
 
 
+def is_valid_assetfeed_key(key: str) -> bool:
+    """AssetFeed key: 16-256 chars of letters, digits and _ - . | : (no whitespace or controls)."""
+    if not isinstance(key, str):
+        return False
+    return bool(re.fullmatch(r"[A-Za-z0-9_\-.|:]{16,256}", key.strip()))
+
+
 def is_valid_gemini_key(key: str) -> bool:
     """BYOK key: non-empty, 20-256 chars, no whitespace/controls, plausible shape."""
     if not isinstance(key, str):

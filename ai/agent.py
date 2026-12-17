@@ -14,7 +14,7 @@ from typing import Dict, Any, List, Optional
 from ai.gateway import get_gateway
 from ai.prompts import build_analyst_prompt
 from ai.memory import get_memory_manager
-from ai.tools import FINANCIAL_TOOLS
+from ai.tools import FINANCIAL_TOOLS, tools_for_user
 from db.crud import get_recent_history, save_message, get_user
 from config import settings
 
@@ -86,11 +86,26 @@ _COMMON_UPPER_WORDS = {
 }
 
 
-def _needs_tools(message: str) -> bool:
-    """True when a message plausibly needs financial tool-calling."""
+# Only consulted for users who added an AssetFeed key: "what do people say about Tesla"
+# has none of the keywords above but should reach the discussion tool.
+_DISCUSSION_KEYWORDS = re.compile(
+    r"\b(?:say|says|saying|said|talk|talks|talking|talked|buzz|chatter|discussion|discussions|"
+    r"discussed|sentiment|mentions|mentioned|hype|rumou?rs?|opinion|opinions|think|thinks|thought)\b",
+    re.IGNORECASE,
+)
+
+
+def _needs_tools(message: str, discussion: bool = False) -> bool:
+    """True when a message plausibly needs financial tool-calling.
+
+    `discussion` widens the net with discussion words; it is set only for users who have
+    an AssetFeed key, so everyone else gets exactly the previous behaviour.
+    """
     if not message:
         return False
     if _TOOL_KEYWORDS.search(message):
+        return True
+    if discussion and _DISCUSSION_KEYWORDS.search(message):
         return True
     for token in re.findall(r"\b[A-Z]{2,5}\b", message):
         if token not in _COMMON_UPPER_WORDS:
@@ -199,12 +214,15 @@ class FinancialAgent:
 
         # ── 7. Generate response with tool calling ────────────────────────────
         gateway = get_gateway()
+        has_assetfeed = bool(
+            (user.get("integrations") or {}).get("assetfeed", {}).get("has_key")
+        )
 
         response = await gateway.generate(
             prompt=augmented_content,
             system_prompt=system_prompt,
             history=gemini_history,
-            tools=FINANCIAL_TOOLS if _needs_tools(content) else None,
+            tools=tools_for_user(user) if _needs_tools(content, discussion=has_assetfeed) else None,
             temperature=0.7,
             user_id=user_id,
         )

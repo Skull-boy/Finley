@@ -225,6 +225,38 @@ def _make_tools() -> types.Tool:
     return types.Tool(function_declarations=declarations)
 
 
+def _make_discussion_declaration() -> types.FunctionDeclaration:
+    """The AssetFeed discussion tool. Offered only to users who added their own key (/assetfeed)."""
+    return types.FunctionDeclaration(
+        name="get_stock_discussion",
+        description=(
+            "Get what people are saying about a stock: daily mentions and sentiment "
+            "(positive/negative) for the latest complete days, from AssetFeed. Use when the user asks "
+            "what people say, the buzz, chatter, discussion or sentiment about a stock."
+        ),
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "ticker": types.Schema(
+                    type=types.Type.STRING,
+                    description="Stock ticker symbol (e.g., AAPL, TSLA, BRK-B)"
+                )
+            },
+            required=["ticker"]
+        )
+    )
+
+
+def tools_for_user(user: Optional[Dict[str, Any]]) -> types.Tool:
+    """
+    Tool set for one user. Users without an AssetFeed key get exactly FINANCIAL_TOOLS
+    (the discussion tool is not even declared to the model); users with a key get it added.
+    """
+    if (user or {}).get("integrations", {}).get("assetfeed", {}).get("has_key"):
+        return _TOOLS_WITH_DISCUSSION
+    return FINANCIAL_TOOLS
+
+
 # ─── Tool Executor ────────────────────────────────────────────────────────────
 
 
@@ -378,6 +410,17 @@ async def execute_tool(tool_name: str, args: Dict[str, Any], user_id: Optional[i
             from services.financial.fundamentals import get_analyst_ratings
             return await get_analyst_ratings(_ticker())
 
+        elif tool_name == "get_stock_discussion":
+            if not user_id:
+                return "Could not look up discussion — user context missing."
+            from db.crud import get_assetfeed_key
+            from services.financial.assetfeed import discussion_summary
+            api_key = await get_assetfeed_key(user_id)
+            if not api_key:
+                return ("No AssetFeed key is set. The user can add their own with /assetfeed <key> "
+                        "to see what people say about a stock.")
+            return _cap(await discussion_summary(user_id, api_key, _ticker()), 1500)
+
         else:
             return f"Unknown tool: {tool_name}"
 
@@ -391,6 +434,9 @@ async def execute_tool(tool_name: str, args: Dict[str, Any], user_id: Optional[i
 
 # ─── Exported Tools Object ────────────────────────────────────────────────────
 FINANCIAL_TOOLS = _make_tools()
+_TOOLS_WITH_DISCUSSION = types.Tool(
+    function_declarations=[*(FINANCIAL_TOOLS.function_declarations or []), _make_discussion_declaration()]
+)
 
 
 class _InvalidTicker(Exception):

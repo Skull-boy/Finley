@@ -280,6 +280,13 @@ async def delete_all_user_data(telegram_id: int) -> Dict[str, int]:
     except Exception:
         pass
 
+    # Cached AssetFeed answers of this user (the AssetFeed key itself goes with the user document)
+    try:
+        from services.financial.assetfeed import evict_user_cache
+        evict_user_cache(telegram_id)
+    except Exception:
+        pass
+
     msg_res = await db.messages.delete_many({"user_id": telegram_id})
     alert_res = await db.alerts.delete_many({"user_id": telegram_id})
     user_res = await db.users.delete_one({"telegram_id": telegram_id})
@@ -325,6 +332,71 @@ async def clear_byok_key(telegram_id: int) -> bool:
         }},
     )
     return had
+
+
+# ─── AssetFeed key (optional, per user, encrypted like BYOK) ──────────────
+
+async def set_assetfeed_key(telegram_id: int, raw_key: str) -> None:
+    """
+    Store the user's own AssetFeed API key Fernet-encrypted at rest.
+    Overwrites any existing key. Caller must validate via is_valid_assetfeed_key.
+    The key lives in the user document, so delete_all_user_data removes it too.
+    """
+    from security.token_crypto import encrypt_token_blob
+    blob = encrypt_token_blob({"k": raw_key.strip()})
+    await get_db().users.update_one(
+        {"telegram_id": telegram_id},
+        {"$set": {
+            "integrations.assetfeed.has_key": True,
+            "integrations.assetfeed.key_encrypted": blob,
+            "integrations.assetfeed.added_at": datetime.utcnow(),
+        }},
+    )
+
+
+async def clear_assetfeed_key(telegram_id: int) -> bool:
+    """Remove the AssetFeed key. Returns True if a key was present."""
+    user = await get_db().users.find_one(
+        {"telegram_id": telegram_id}, {"integrations.assetfeed": 1}
+    )
+    had = bool((user or {}).get("integrations", {}).get("assetfeed", {}).get("has_key"))
+    await get_db().users.update_one(
+        {"telegram_id": telegram_id},
+        {"$set": {
+            "integrations.assetfeed.has_key": False,
+            "integrations.assetfeed.key_encrypted": None,
+            "integrations.assetfeed.added_at": None,
+        }},
+    )
+    return had
+
+
+async def get_assetfeed_key(telegram_id: int) -> Optional[str]:
+    """
+    Decrypt and return the user's AssetFeed key, or None.
+    Never logs the key — caller must treat it as a secret.
+    """
+    user = await get_db().users.find_one(
+        {"telegram_id": telegram_id}, {"integrations.assetfeed": 1}
+    )
+    return assetfeed_key_from_user(user)
+
+
+def assetfeed_key_from_user(user: Optional[Dict[str, Any]]) -> Optional[str]:
+    """Decrypt the AssetFeed key held in an already loaded user document, or None."""
+    af = (user or {}).get("integrations", {}).get("assetfeed", {}) or {}
+    if not af.get("has_key"):
+        return None
+    blob = af.get("key_encrypted")
+    if not blob or not isinstance(blob, str):
+        return None
+    try:
+        from security.token_crypto import decrypt_token_blob
+        data = decrypt_token_blob(blob)
+        key = data.get("k") if isinstance(data, dict) else None
+        return key if isinstance(key, str) and key else None
+    except Exception:
+        return None
 
 
 async def get_byok_key(telegram_id: int) -> Optional[str]:

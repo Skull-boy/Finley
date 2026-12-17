@@ -63,6 +63,7 @@ def new_user(telegram_id: int, username: str = "", first_name: str = "") -> Dict
             "google_calendar": {"connected": False, "token": None},
             "google_drive": {"connected": False, "token": None},
             "byok": {"has_key": False, "key_encrypted": None, "added_at": None},
+            "assetfeed": {"has_key": False, "key_encrypted": None, "added_at": None},
         },
         "created_at": datetime.utcnow(),
         "last_active": datetime.utcnow(),

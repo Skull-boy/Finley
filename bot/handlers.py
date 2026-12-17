@@ -449,6 +449,7 @@ def setup_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("forget", handle_forget))
     app.add_handler(CommandHandler("delete_my_data", handle_delete_my_data))
     app.add_handler(CommandHandler("byok", handle_byok))
+    app.add_handler(CommandHandler("assetfeed", handle_assetfeed))
     app.add_handler(CommandHandler("briefing", handle_briefing))
 
 
@@ -526,7 +527,8 @@ async def handle_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         "• /forget — make me forget what I learned about you\n"
         "• /delete_my_data — erase everything (needs confirm)\n"
         "• /disconnect — unlink Google account\n"
-        "• /byok — use your own Gemini key (isolated quota)",
+        "• /byok — use your own Gemini key (isolated quota)\n"
+        "• /assetfeed — add your AssetFeed key for stock discussion data",
         parse_mode=ParseMode.HTML
     )
 
@@ -824,6 +826,118 @@ async def handle_byok(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         logger.info("BYOK set for user %d (len=%d)", user_id, len(candidate))
     except Exception as e:
         logger.error("byok set failed for user %d: %s", user_id, type(e).__name__)
+        await update.message.reply_text("Couldn't save key — try again.", parse_mode=ParseMode.HTML)
+
+
+async def handle_assetfeed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """
+    Optional per-user AssetFeed key: discussion volume and sentiment for stocks.
+    Same shape as /byok: key stored Fernet-encrypted, the message holding the key
+    is deleted, the confirmation goes out as a fresh message.
+    Usage: /assetfeed <key>  |  /assetfeed status  |  /assetfeed clear
+    """
+    if not await _gate(update, rate_limited=False):
+        return
+    user_id = update.effective_user.id
+    args = (getattr(context, "args", None) or [])
+    raw = " ".join(args).strip() if args else ""
+
+    async def _has_key() -> tuple[bool, object]:
+        try:
+            from db.crud import get_user as _gu
+            af = ((await _gu(user_id)) or {}).get("integrations", {}).get("assetfeed", {}) or {}
+            return bool(af.get("has_key")), af.get("added_at")
+        except Exception:
+            return False, None
+
+    # No args → show status + help
+    if not raw:
+        has, _ = await _has_key()
+        if has:
+            await update.message.reply_text(
+                "📊 <b>AssetFeed:</b> your key is <b>active</b>.\n\n"
+                "• <code>/assetfeed clear</code> — remove it\n"
+                "• <code>/assetfeed &lt;key&gt;</code> — replace it with a new key",
+                parse_mode=ParseMode.HTML,
+            )
+        else:
+            await update.message.reply_text(
+                "📊 <b>AssetFeed discussion data</b>\n\n"
+                "Add your own AssetFeed API key and I can tell you what people are saying "
+                "about a stock (daily mentions and sentiment), and flag unusual buzz about "
+                "your watchlist in the morning brief.\n\n"
+                "• Send: <code>/assetfeed &lt;your key&gt;</code>\n"
+                "• Your key is stored <b>Fernet-encrypted</b> and never logged.\n"
+                "• <code>/assetfeed clear</code> removes it; /delete_my_data erases it too.\n"
+                "• Data: https://assetfeed.com/docs/market-data",
+                parse_mode=ParseMode.HTML,
+            )
+        return
+
+    low = raw.lower()
+    if low in ("status", "check"):
+        has, added = await _has_key()
+        added_str = f" (added {str(added)[:10]})" if has and added else ""
+        await update.message.reply_text(
+            f"📊 AssetFeed: <b>{'active' if has else 'not set'}</b>{added_str}",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    if low in ("clear", "remove", "delete", "off"):
+        try:
+            from db.crud import clear_assetfeed_key
+            from services.financial.assetfeed import evict_user_cache
+            had = await clear_assetfeed_key(user_id)
+            evict_user_cache(user_id)
+            await update.message.reply_text(
+                "✅ AssetFeed key removed." if had else "No AssetFeed key was set.",
+                parse_mode=ParseMode.HTML,
+            )
+        except Exception as e:
+            logger.error("assetfeed clear failed for user %d: %s", user_id, type(e).__name__)
+            await update.message.reply_text("Couldn't clear — try again.", parse_mode=ParseMode.HTML)
+        return
+
+    candidate = raw.split()[0].strip()
+    from security.validation import is_valid_assetfeed_key
+    if not is_valid_assetfeed_key(candidate):
+        await update.message.reply_text(
+            "That doesn't look like a valid AssetFeed API key.\n"
+            "Try: <code>/assetfeed &lt;your key&gt;</code> or <code>/assetfeed clear</code>",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    try:
+        from db.crud import set_assetfeed_key
+        from services.financial.assetfeed import evict_user_cache
+        await set_assetfeed_key(user_id, candidate)
+        evict_user_cache(user_id)  # answers fetched with an older key are not reused
+        # Best-effort delete the message containing the key (hygiene)
+        try:
+            await update.message.delete()
+        except Exception:
+            pass
+        # Notify via a fresh message (so the key is not in the chat history)
+        try:
+            await context.bot.send_message(
+                chat_id=user_id,
+                text=(
+                    "📊 <b>AssetFeed key saved</b> (encrypted at rest).\n"
+                    "Try: <i>What are people saying about NVDA?</i>\n"
+                    "Remove anytime: <code>/assetfeed clear</code>"
+                ),
+                parse_mode=ParseMode.HTML,
+            )
+        except Exception:
+            await update.message.reply_text(
+                "📊 AssetFeed key saved (encrypted).",
+                parse_mode=ParseMode.HTML,
+            )
+        logger.info("AssetFeed key set for user %d (len=%d)", user_id, len(candidate))
+    except Exception as e:
+        logger.error("assetfeed set failed for user %d: %s", user_id, type(e).__name__)
         await update.message.reply_text("Couldn't save key — try again.", parse_mode=ParseMode.HTML)
 
 
