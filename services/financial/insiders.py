@@ -1,7 +1,7 @@
 """Private, on-demand Form 4 lookup. No chat messages or user IDs leave Finley."""
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from html import escape
 
 import httpx
@@ -23,7 +23,7 @@ def _line(item: dict) -> str:
     if trade.get("is_10b5_1"):
         flags.append("10b5-1")
     suffix = f" ({', '.join(flags)})" if flags else ""
-    filed = datetime.fromisoformat(trade["filed_at"]).astimezone(timezone.utc)
+    filed = datetime.fromisoformat(trade["filed_at"]).astimezone(UTC)
     url = original["url"]
     link = f' · <a href="{url}">Form 4</a>' if len(url) <= 260 and _SEC.fullmatch(url) else ""
     return (
@@ -46,7 +46,7 @@ async def recent_trades(ticker: str, api_key: str) -> str:
         response.raise_for_status()
         items = response.json()["results"]
         if not isinstance(items, list):
-            raise ValueError("Unexpected feed")
+            raise TypeError("Unexpected feed")
         if not items:
             return f"No recent Form 4 transactions returned for {escape(ticker)}."
         lines = [_line(item) for item in items[:5] if item.get("insider")]

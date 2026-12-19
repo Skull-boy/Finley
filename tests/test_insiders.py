@@ -79,3 +79,17 @@ async def test_private_owner_only(monkeypatch, user, chat, key, args, allowed, c
             lookup.assert_awaited_once_with("ABC", "dummy")
         else:
             lookup.assert_not_awaited()
+
+
+def test_command_is_disabled_until_both_settings_exist(monkeypatch):
+    from unittest.mock import Mock
+
+    from bot.handlers import setup_handlers
+
+    for key, owner, enabled in [("", "42", False), ("dummy", "", False), ("dummy", "42", True)]:
+        monkeypatch.setattr(settings, "alphai_owner_id", owner)
+        monkeypatch.setattr(settings, "alphai_api_key", SecretStr(key))
+        app = Mock()
+        setup_handlers(app)
+        callbacks = [call.args[0].callback for call in app.add_handler.call_args_list]
+        assert (handle_insiders in callbacks) == enabled
