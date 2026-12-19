@@ -6,7 +6,7 @@ import re
 from functools import lru_cache
 from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 
 
 class Settings(BaseSettings):
@@ -105,6 +105,10 @@ class Settings(BaseSettings):
 
     # ─── Finnhub ────────────────────────────────────────────────────────────
     finnhub_api_key: str
+
+    # Optional personal Form 4 command, restricted to this one private chat.
+    alphai_api_key: SecretStr = SecretStr("")
+    alphai_owner_id: str = ""
 
     # ─── SEC EDGAR ──────────────────────────────────────────────────────────
     # Contact email required in SEC API User-Agent header
