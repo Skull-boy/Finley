@@ -157,7 +157,42 @@ async def _generate_briefing(user: Dict[str, Any]) -> str:
             system_prompt=briefing_prompt,
             temperature=0.6,
         )
-        return response or ""
     except Exception as e:
         logger.warning("Briefing generation failed for user %s: %s", user.get("telegram_id"), e)
+        return ""
+    if not response:
+        return ""
+    extra = await _assetfeed_buzz_lines(user, watchlist)
+    return f"{response}\n\n{extra}" if extra else response
+
+
+async def _assetfeed_buzz_lines(user: Dict[str, Any], watchlist: List[str]) -> str:
+    """
+    One line per watchlist stock whose latest full day has at least 2x the average mentions of
+    the days before it (and at least 20). Only for users with their own AssetFeed key; anyone
+    else, and any failure, yields "" so the briefing stays exactly as it was.
+    """
+    try:
+        from db.crud import assetfeed_key_from_user
+        api_key = assetfeed_key_from_user(user)
+        if not api_key or not watchlist:
+            return ""
+        from services.financial.assetfeed import (
+            AssetFeedError, briefing_line, fetch_series, mention_spike,
+        )
+        user_id = user.get("telegram_id")
+        lines: List[str] = []
+        for ticker in watchlist[:5]:  # same cap as the quotes above; bounds requests per day
+            try:
+                series = await fetch_series(user_id, api_key, ticker, "mentions")
+            except AssetFeedError as exc:
+                if exc.kind in ("auth", "forbidden", "rate_limited"):
+                    break  # the rest would fail the same way
+                continue
+            spike = mention_spike(series)
+            if spike:
+                lines.append(briefing_line(ticker.upper(), spike))
+        return "\n".join(lines)
+    except Exception as e:  # noqa: BLE001 - never let this block the briefing
+        logger.warning("AssetFeed briefing lines skipped for user %s: %s", user.get("telegram_id"), type(e).__name__)
         return ""
