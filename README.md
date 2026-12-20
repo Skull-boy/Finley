@@ -266,11 +266,16 @@ On a self-hosted bot, set `ALPHAI_OWNER_ID` to your numeric Telegram user ID and
 environment. Restart Finley and send `/insiders MTDR` in your private chat. Keep
 the key out of chat. Removing the settings and restarting disables the command.
 
+Finley's usual access checks and rate limits still apply. If you set `ALLOWED_USER_IDS`,
+include the owner in that list. In webhook mode, this command also requires a
+`TELEGRAM_WEBHOOK_SECRET` of at least 16 characters, even in development.
+
 Each lookup sends only the ticker and query filters to AlphAI with your key.
-It shows up to five recent transaction groups with separate trade and SEC filing
-dates. Groups can have several fills, and separate groups can share a filing link.
-Refer to the filing for details such as an offering or a plan. The existing
-EDGAR lookup works without either setting.
+It shows the latest available Form 4 transactions in up to five groups. Check
+the trade and filing dates, since the latest filing can be old. A group can
+have several fills, and separate groups can share a filing link. Refer to
+the filing for details such as an offering or a plan. Finley's existing EDGAR
+lookup works without an AlphAI key.
 
 ## 💬 AssetFeed discussion data (optional)
 

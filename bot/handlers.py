@@ -21,7 +21,7 @@ from telegram.ext import (
     ContextTypes,
     filters,
 )
-from telegram.constants import ChatAction, ParseMode
+from telegram.constants import ChatAction, ChatType, ParseMode
 from telegram import InlineKeyboardMarkup, InlineKeyboardButton
 
 from ai.agent import get_agent, _format_for_telegram
@@ -452,8 +452,13 @@ def setup_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("byok", handle_byok))
     app.add_handler(CommandHandler("assetfeed", handle_assetfeed))
     app.add_handler(CommandHandler("briefing", handle_briefing))
-    if settings.alphai_owner_id and settings.alphai_api_key.get_secret_value().strip():
-        app.add_handler(CommandHandler("insiders", handle_insiders, filters=filters.ChatType.PRIVATE))
+    # Require the production webhook safeguard for this personal command in every environment.
+    webhook_ok = not settings.use_webhook or len(settings.telegram_webhook_secret.strip()) >= 16
+    if (webhook_ok and settings.alphai_owner_id.strip().isdigit()
+            and settings.alphai_api_key.get_secret_value().strip()):
+        app.add_handler(CommandHandler(
+            "insiders", handle_insiders, filters=filters.UpdateType.MESSAGE & filters.ChatType.PRIVATE,
+        ))
 
 
 # ─── Command Handlers ─────────────────────────────────────────────────────────
@@ -837,19 +842,22 @@ async def handle_insiders(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     from security.validation import clean_ticker
     from services.financial.insiders import recent_trades
 
-    user_id = update.effective_user.id
-    if str(user_id) != settings.alphai_owner_id or update.effective_chat.id != user_id:
+    message = update.message
+    if not message or not message.from_user or message.chat.type != ChatType.PRIVATE:
         return
-    key = settings.alphai_api_key.get_secret_value().strip()
-    if not key or not await _gate(update):
+    user_id = message.from_user.id
+    if str(user_id) != settings.alphai_owner_id.strip() or message.chat.id != user_id:
+        return
+    if not settings.alphai_api_key or not await _gate(update):
         return
     args = context.args or []
     ticker = clean_ticker(args[0]) if len(args) == 1 else None
     if not ticker:
-        await update.message.reply_text("Use /insiders followed by one ticker, e.g. /insiders MTDR")
+        await message.reply_text("Use /insiders followed by one ticker, e.g. /insiders MTDR")
         return
-    await update.message.reply_text(
-        await recent_trades(ticker, key), parse_mode=ParseMode.HTML, disable_web_page_preview=True,
+    await message.reply_text(
+        await recent_trades(ticker, settings.alphai_api_key.get_secret_value().strip()),
+        parse_mode=ParseMode.HTML, disable_web_page_preview=True,
     )
 
 
