@@ -259,6 +259,24 @@ and `json` (`LOG_FORMAT`) log modes.
 
 ---
 
+## Personal Form 4 lookup (optional)
+
+On a self-hosted bot, set `ALPHAI_OWNER_ID` to your numeric Telegram user ID and
+`ALPHAI_API_KEY` to your own [AlphAI key](https://alphai.io/developers) in the server
+environment. Restart Finley and send `/insiders MTDR` in your private chat. Keep
+the key out of chat. Removing the settings and restarting disables the command.
+
+Finley's usual access checks and rate limits still apply. If you set `ALLOWED_USER_IDS`,
+include the owner in that list. In webhook mode, this command also requires a
+`TELEGRAM_WEBHOOK_SECRET` of at least 16 characters, even in development.
+
+Each lookup sends only the ticker and query filters to AlphAI with your key.
+It shows the latest available Form 4 transactions in up to five groups. Check
+the trade and filing dates, since the latest filing can be old. A group can
+have several fills, and separate groups can share a filing link. Refer to
+the filing for details such as an offering or a plan. Finley's existing EDGAR
+lookup works without an AlphAI key.
+
 ## 💬 AssetFeed discussion data (optional)
 
 Finley can tell you what people are saying about a stock: daily mention counts and sentiment. The data comes from [AssetFeed](https://assetfeed.com/docs/market-data) and needs **your own AssetFeed API key**; Finley ships without one and behaves exactly as before until you add it.

@@ -21,10 +21,11 @@ from telegram.ext import (
     ContextTypes,
     filters,
 )
-from telegram.constants import ChatAction, ParseMode
+from telegram.constants import ChatAction, ChatType, ParseMode
 from telegram import InlineKeyboardMarkup, InlineKeyboardButton
 
 from ai.agent import get_agent, _format_for_telegram
+from config import settings
 from bot.onboarding import handle_onboarding_message
 from db.crud import get_or_create_user, update_user, get_active_alerts
 from security.access import is_user_allowed
@@ -451,6 +452,13 @@ def setup_handlers(app: Application) -> None:
     app.add_handler(CommandHandler("byok", handle_byok))
     app.add_handler(CommandHandler("assetfeed", handle_assetfeed))
     app.add_handler(CommandHandler("briefing", handle_briefing))
+    # Require the production webhook safeguard for this personal command in every environment.
+    webhook_ok = not settings.use_webhook or len(settings.telegram_webhook_secret.strip()) >= 16
+    if (webhook_ok and settings.alphai_owner_id.strip().isdigit()
+            and settings.alphai_api_key.get_secret_value().strip()):
+        app.add_handler(CommandHandler(
+            "insiders", handle_insiders, filters=filters.UpdateType.MESSAGE & filters.ChatType.PRIVATE,
+        ))
 
 
 # ─── Command Handlers ─────────────────────────────────────────────────────────
@@ -827,6 +835,30 @@ async def handle_byok(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     except Exception as e:
         logger.error("byok set failed for user %d: %s", user_id, type(e).__name__)
         await update.message.reply_text("Couldn't save key — try again.", parse_mode=ParseMode.HTML)
+
+
+async def handle_insiders(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """A private lookup on the self-hosted operator's account."""
+    from security.validation import clean_ticker
+    from services.financial.insiders import recent_trades
+
+    message = update.message
+    if not message or not message.from_user or message.chat.type != ChatType.PRIVATE:
+        return
+    user_id = message.from_user.id
+    if str(user_id) != settings.alphai_owner_id.strip() or message.chat.id != user_id:
+        return
+    if not settings.alphai_api_key or not await _gate(update):
+        return
+    args = context.args or []
+    ticker = clean_ticker(args[0]) if len(args) == 1 else None
+    if not ticker:
+        await message.reply_text("Use /insiders followed by one ticker, e.g. /insiders MTDR")
+        return
+    await message.reply_text(
+        await recent_trades(ticker, settings.alphai_api_key.get_secret_value().strip()),
+        parse_mode=ParseMode.HTML, disable_web_page_preview=True,
+    )
 
 
 async def handle_assetfeed(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
